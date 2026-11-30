@@ -26,11 +26,26 @@ class MoneyRecognizer(private val assets: AssetManager) : ImageRecognizer {
             CaptureDiagnostics.image(image)
             val runtime = models ?: MoneyModels(assets).also { models = it }
             stage = "preprocessing"
-            val input = ImagePreprocessor.prepare(image)
+            val prepared = ImagePreprocessor.prepareCandidates(image)
+            CaptureDiagnostics.event {
+                "PREPROCESS mode=${prepared.mode} cropBox=${prepared.cropBox} orientation=${prepared.orientation} " +
+                        "areaRatio=${prepared.areaRatio} candidates=${prepared.candidates.map { it.extraRotation }}"
+            }
             stage = "inference"
-            val (paper, coin) = runtime.run(input)
+            val views = prepared.candidates.map { candidate ->
+                CaptureDiagnostics.event { "VIEW extraRotation=${candidate.extraRotation}" }
+                runtime.run(candidate.input)
+            }
             stage = "decision"
-            RecognitionDecision.decide(paper, coin).also { CaptureDiagnostics.decision(paper, coin, it) }
+            val outcome = OrientationDecision.decide(views)
+            views.forEachIndexed { i, (paper, coin) ->
+                CaptureDiagnostics.decision(paper, coin, outcome.perView[i])
+            }
+            CaptureDiagnostics.event {
+                "ORIENTATION chosenExtraRotation=${outcome.chosen?.let { prepared.candidates[it].extraRotation }} " +
+                        "perView=${outcome.perView.map { it::class.simpleName }}"
+            }
+            outcome.result
         } catch (error: Exception) {
             failure(stage, error)
         } catch (error: LinkageError) {
@@ -52,7 +67,7 @@ class MoneyRecognizer(private val assets: AssetManager) : ImageRecognizer {
 }
 
 internal object ModelVariant {
-    const val CURRENT = "v5_fp16"   // "v2_int8", "v5_fp16", "v5_int8"
+    const val CURRENT = "v6"   // "v2_int8", "v5_fp16", "v5_int8"
 }
 
 internal fun checkWorker() = check(Looper.myLooper() != Looper.getMainLooper()) {
@@ -78,7 +93,7 @@ internal class MoneyModels(assets: AssetManager) : AutoCloseable {
     fun run(input: ByteBuffer): Pair<ModelScores, ModelScores> {
         checkWorker()
         require(input.isDirect && input.capacity() == ImagePreprocessor.INPUT_BYTES &&
-            input.order() == ByteOrder.nativeOrder()) { "Buffer input harus RGB FLOAT32 [1,224,224,3]" }
+                input.order() == ByteOrder.nativeOrder()) { "Buffer input harus RGB FLOAT32 [1,224,224,3]" }
         return paper.run(input) to coin.run(input)
     }
 
@@ -107,12 +122,12 @@ internal class MoneyModels(assets: AssetManager) : AutoCloseable {
                 val inputTensor = interpreter.getInputTensor(0)
                 val outputTensor = interpreter.getOutputTensor(0)
                 val spec = "$name input=${inputTensor.dataType()} ${inputTensor.shape().contentToString()}, " +
-                    "output=${outputTensor.dataType()} ${outputTensor.shape().contentToString()}, labels=${labels.size}"
+                        "output=${outputTensor.dataType()} ${outputTensor.shape().contentToString()}, labels=${labels.size}"
                 CaptureDiagnostics.event { "CONTRACT $spec" }
                 require(inputTensor.dataType() == DataType.FLOAT32 &&
-                    inputTensor.shape().contentEquals(intArrayOf(1, 224, 224, 3)) &&
-                    outputTensor.dataType() == DataType.FLOAT32 &&
-                    outputTensor.shape().contentEquals(intArrayOf(1, labels.size))) { spec }
+                        inputTensor.shape().contentEquals(intArrayOf(1, 224, 224, 3)) &&
+                        outputTensor.dataType() == DataType.FLOAT32 &&
+                        outputTensor.shape().contentEquals(intArrayOf(1, labels.size))) { spec }
             } catch (error: Throwable) {
                 interpreter.close()
                 throw error

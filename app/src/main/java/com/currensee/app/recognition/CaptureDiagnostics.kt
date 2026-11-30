@@ -50,7 +50,7 @@ internal object CaptureDiagnostics {
             "rotationClockwise=$rotation cropRect=[${crop.left},${crop.top},${crop.right},${crop.bottom}] " +
             "upright=${width}x$height centerCropUpright=[$left,$top,${left + side},${top + side}] " +
             "input=FLOAT32[1,${ImagePreprocessor.SIZE},${ImagePreprocessor.SIZE},3] RGB range=0..255 " +
-            "order=cropRect,rotate,centerCrop,resize"
+            "order=cropRect,rotate,autoCrop,orientationCandidates,resize"
     }
 
     fun scores(output: ModelScores) = event { RecognitionTrace.scores(output) }
