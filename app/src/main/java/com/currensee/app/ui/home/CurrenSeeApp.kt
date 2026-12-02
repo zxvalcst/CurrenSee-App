@@ -168,8 +168,14 @@ fun CurrenSeeApp(
                                 }
                             }
                         }
-                        RecognitionResult.Unrecognized -> recognition = RecognitionState.Unrecognized
-                        is RecognitionResult.Failure, null -> recognition = RecognitionState.Failure
+                        RecognitionResult.Unrecognized -> {
+                            recognition = RecognitionState.Unrecognized
+                            speech.speak("Belum yakin, coba lagi")
+                        }
+                        is RecognitionResult.Failure, null -> {
+                            recognition = RecognitionState.Failure
+                            speech.speak("Terjadi keselahan, coba lagi")
+                        }
                     }
                 },
                 onImageCaptured = { image -> outcome = recognizer.recognize(image) }
