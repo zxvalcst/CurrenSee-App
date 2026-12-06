@@ -104,6 +104,9 @@ object ImagePreprocessor {
             val thumb = upright.scale(tw, th, filter = true).also { temporary += it }
             val pixels = IntArray(tw * th).also { thumb.getPixels(it, 0, tw, 0, 0, tw, th) }
             val location = NoteLocator.locate(pixels, tw, th)
+            CaptureDiagnostics.event {
+                "LOCATOR found=${location != null} reason=${NoteLocator.lastReason} box=${location?.box} area=${location?.areaRatio} orient=${location?.orientation}"
+            }
 
             var cropBox: Rect? = null
             var working = upright
@@ -124,6 +127,7 @@ object ImagePreprocessor {
                         .also { temporary += it }
                 }
             }
+            CaptureDiagnostics.event { "CROP applied=${cropBox != null} cropBox=$cropBox" }
 
             // 2. Kandidat putaran tambahan. Sensor hanya tahu orientasi HP, bukan orientasi uang.
             val orientation = location?.orientation ?: Orientation.UNKNOWN
@@ -131,7 +135,7 @@ object ImagePreprocessor {
                 location == null -> listOf(0, 180)             // tidak ada info: hanya tegak / terbalik
                 orientation == Orientation.HORIZONTAL -> listOf(0, 180)
                 orientation == Orientation.VERTICAL -> listOf(90, 270)
-                else -> listOf(0, 90, 180, 270)
+                else -> listOf(0, 180)
             }
             val candidates = extras.map { extra ->
                 val oriented = if (extra == 0) working else

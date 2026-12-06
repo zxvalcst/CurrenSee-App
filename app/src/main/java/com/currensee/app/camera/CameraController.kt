@@ -27,6 +27,7 @@ import androidx.lifecycle.Observer
 import com.currensee.app.recognition.CaptureDiagnostics
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.camera.core.UseCaseGroup
 
 /** Dimiliki satu layar. bind/capture/retry/unbind/close dipanggil di main thread. */
 class CameraController(private val context: Context) {
@@ -116,8 +117,13 @@ class CameraController(private val context: Context) {
                     preview = cameraPreview
                     imageCapture = capture
                     cameraPreview.setSurfaceProvider(previewView.surfaceProvider)
+                    val group = UseCaseGroup.Builder()
+                        .addUseCase(cameraPreview)
+                        .addUseCase(capture)
+                        .apply { if (USE_VIEWPORT) previewView.viewPort?.let { setViewPort(it) } }
+                        .build()
                     val camera = cameraProvider.bindToLifecycle(
-                        lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, cameraPreview, capture
+                        lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, group
                     )
                     cameraState = camera.cameraInfo.cameraState
                     cameraObserver = Observer<CameraState> { state ->
@@ -298,5 +304,8 @@ class CameraController(private val context: Context) {
         if (!inFlight.get()) shutdownWorker()
     }
 
-    private companion object { const val TAG = "CurrenSeeCamera" }
+    private companion object {
+        const val TAG = "CurrenSeeCamera"
+        const val USE_VIEWPORT = true   // false = perilaku lama (frame penuh)
+    }
 }

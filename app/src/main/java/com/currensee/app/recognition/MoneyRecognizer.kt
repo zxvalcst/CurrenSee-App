@@ -45,7 +45,18 @@ class MoneyRecognizer(private val assets: AssetManager) : ImageRecognizer {
                 "ORIENTATION chosenExtraRotation=${outcome.chosen?.let { prepared.candidates[it].extraRotation }} " +
                         "perView=${outcome.perView.map { it::class.simpleName }}"
             }
-            outcome.result
+            val finalResult = outcome.result
+            CaptureDiagnostics.event {
+                when (finalResult) {
+                    is RecognitionResult.Recognized ->
+                        "RESULT status=RECOGNIZED label=${finalResult.money.label} rupiah=${finalResult.money.rupiah} " +
+                                "score=${finalResult.score} chosenView=${outcome.chosen}"
+                    is RecognitionResult.Unrecognized ->
+                        "RESULT status=UNRECOGNIZED perView=${outcome.perView.map { it::class.simpleName }}"
+                    is RecognitionResult.Failure -> "RESULT status=FAILURE"
+                }
+            }
+            finalResult
         } catch (error: Exception) {
             failure(stage, error)
         } catch (error: LinkageError) {

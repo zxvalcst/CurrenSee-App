@@ -27,6 +27,7 @@ data class NoteLocation(val box: PixelRect, val orientation: Orientation, val ar
  * seluruh frame (perilaku lama). Tidak pernah menebak.
  */
 object NoteLocator {
+    @Volatile var lastReason: String = "ok"
     private const val BORDER_FRACTION = 0.05f      // tebal cincin tepi untuk menaksir latar
     private const val MIN_BORDER_HOMOGENEOUS = 0.75f
     private const val BORDER_TOLERANCE = 60        // jarak L1 RGB (0..765) yang dianggap "latar"
@@ -55,7 +56,11 @@ object NoteLocator {
         // 2. Latar harus polos; kalau tidak (uang memenuhi tepi, meja bermotif) jangan memotong.
         val borderDist = border.map { dist(it) }.sorted()
         val homogeneous = borderDist.count { it <= BORDER_TOLERANCE }.toFloat() / borderDist.size
-        if (homogeneous < MIN_BORDER_HOMOGENEOUS) return null
+        // setelah menghitung homogeneous
+        if (homogeneous < MIN_BORDER_HOMOGENEOUS) {
+            lastReason = "latar_tidak_polos homogeneous=$homogeneous"
+            return null
+        }
         val p90 = borderDist[(borderDist.size * 0.9f).toInt().coerceAtMost(borderDist.size - 1)]
         val threshold = max(MIN_THRESHOLD, 3 * p90)
 
@@ -76,7 +81,11 @@ object NoteLocator {
         }
         if (count == 0) return null
         val area = count.toFloat() / (width * height)
-        if (area < MIN_AREA || area > MAX_AREA) return null
+        // setelah menghitung area
+        if (area < MIN_AREA || area > MAX_AREA) {
+            lastReason = "luas_di_luar_batas area=$area"
+            return null
+        }
         val box = PixelRect(minX, minY, maxX + 1, maxY + 1)
         if (box.width >= NO_CROP_COVERAGE * width && box.height >= NO_CROP_COVERAGE * height) return null
 
