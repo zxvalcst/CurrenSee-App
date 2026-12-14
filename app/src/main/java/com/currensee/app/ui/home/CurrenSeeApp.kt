@@ -34,7 +34,6 @@ import com.currensee.app.camera.CaptureStatus
 import com.currensee.app.camera.permissionStatus
 import com.currensee.app.data.AppDatabase
 import com.currensee.app.data.Riwayat
-import com.currensee.app.debug.DebugLogger
 import com.currensee.app.speech.SpeechController
 import com.currensee.app.speech.SpeechOutput
 import com.currensee.app.recognition.ImageRecognizer
@@ -45,8 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.Alignment
-import com.currensee.app.debug.DebugPanel
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -93,9 +90,7 @@ fun CurrenSeeApp(
     var requesting by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val isDebuggable = remember(activity) {
-        (activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    }
+
     val settingsError = stringResource(R.string.settings_unavailable)
     val speechUnrecognized = stringResource(R.string.speech_unrecognized)
     val speechFailure = stringResource(R.string.speech_failure)
@@ -203,7 +198,6 @@ fun CurrenSeeApp(
                     onImageCaptured = { image ->
                         val r = recognizer.recognize(image)
                         outcome = r
-                        if (isDebuggable) DebugLogger.record(activity.applicationContext, image, r)
                     }
                 )
                 if (!started) {
@@ -263,6 +257,5 @@ fun CurrenSeeApp(
                 }
             } else null
         )
-        if (isDebuggable) DebugPanel(Modifier.align(Alignment.TopStart))
     }
 }
