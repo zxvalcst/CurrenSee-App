@@ -36,8 +36,12 @@ class MoneyRecognizer(private val assets: AssetManager) : ImageRecognizer {
                 CaptureDiagnostics.event { "VIEW extraRotation=${candidate.extraRotation}" }
                 runtime.run(candidate.input)
             }
+            val coinViews = prepared.coinCandidates.map { candidate ->
+                CaptureDiagnostics.event { "COIN_VIEW extraRotation=${candidate.extraRotation}" }
+                runtime.runCoin(candidate.input)
+            }
             stage = "decision"
-            val outcome = OrientationDecision.decide(views)
+            val outcome = OrientationDecision.decide(views, coinViews)
             views.forEachIndexed { i, (paper, coin) ->
                 CaptureDiagnostics.decision(paper, coin, outcome.perView[i])
             }
@@ -102,10 +106,20 @@ internal class MoneyModels(assets: AssetManager) : AutoCloseable {
 
     @Synchronized
     fun run(input: ByteBuffer): Pair<ModelScores, ModelScores> {
+        check(input)
+        return paper.run(input) to coin.run(input)
+    }
+
+    @Synchronized
+    fun runCoin(input: ByteBuffer): ModelScores {
+        check(input)
+        return coin.run(input)
+    }
+
+    private fun check(input: ByteBuffer) {
         checkWorker()
         require(input.isDirect && input.capacity() == ImagePreprocessor.INPUT_BYTES &&
                 input.order() == ByteOrder.nativeOrder()) { "Buffer input harus RGB FLOAT32 [1,224,224,3]" }
-        return paper.run(input) to coin.run(input)
     }
 
     @Synchronized

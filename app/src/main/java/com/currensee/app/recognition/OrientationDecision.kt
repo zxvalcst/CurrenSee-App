@@ -16,6 +16,30 @@ data class OrientationOutcome(
  *  - 1 diterima, 1 tidak                               -> dianggap Unrecognized
  */
 object OrientationDecision {
+    /**
+     * Kertas diputuskan dari [views] (jalur lama). Koin diputuskan dari [coinViews] (crop tengah),
+     * dan hanya diterima bila model kertas pada SEMUA view lama menyatakan bukan uang.
+     * [OrientationOutcome.chosen] null untuk hasil koin; perView selalu milik jalur lama.
+     */
+    fun decide(
+        views: List<Pair<ModelScores, ModelScores>>,
+        coinViews: List<ModelScores>
+    ): OrientationOutcome {
+        val old = decide(views)
+        if (coinViews.isEmpty()) return old
+        val oldResult = old.result
+        if (oldResult is RecognitionResult.Failure ||
+            (oldResult is RecognitionResult.Recognized && oldResult.money.kind == MoneyKind.PAPER)
+        ) return old
+
+        val pairs = views.flatMap { (paper, _) -> coinViews.map { paper to it } }
+        val result = decide(pairs).result
+        val accepted = result is RecognitionResult.Recognized && result.money.kind == MoneyKind.COIN
+        return OrientationOutcome(
+            if (accepted) result else RecognitionResult.Unrecognized, null, old.perView
+        )
+    }
+
     fun decide(views: List<Pair<ModelScores, ModelScores>>): OrientationOutcome {
         val perView = views.map { (paper, coin) -> RecognitionDecision.decide(paper, coin) }
         val accepted = perView.withIndex().filter { it.value is RecognitionResult.Recognized }

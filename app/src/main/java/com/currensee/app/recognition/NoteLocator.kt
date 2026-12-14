@@ -40,7 +40,11 @@ object NoteLocator {
 
     fun locate(argb: IntArray, width: Int, height: Int): NoteLocation? {
         require(width > 0 && height > 0 && argb.size == width * height)
-        if (width < 16 || height < 16) return null
+        lastReason = "ok"
+        if (width < 16 || height < 16) {
+            lastReason = "thumbnail_terlalu_kecil ${width}x$height"
+            return null
+        }
 
         // 1. Warna latar = median cincin tepi.
         val t = max(2, (min(width, height) * BORDER_FRACTION).toInt())
@@ -69,7 +73,11 @@ object NoteLocator {
         val mask = dilate(raw, width, height, 2)
 
         // 4. Komponen terhubung terbesar (4-tetangga).
-        val component = largestComponent(mask, width, height) ?: return null
+        val component = largestComponent(mask, width, height)
+        if (component == null) {
+            lastReason = "tidak_ada_objek"
+            return null
+        }
         var count = 0
         var minX = width; var minY = height; var maxX = -1; var maxY = -1
         var sx = 0.0; var sy = 0.0
@@ -79,7 +87,10 @@ object NoteLocator {
             if (x < minX) minX = x; if (x > maxX) maxX = x
             if (y < minY) minY = y; if (y > maxY) maxY = y
         }
-        if (count == 0) return null
+        if (count == 0) {
+            lastReason = "objek_kosong"
+            return null
+        }
         val area = count.toFloat() / (width * height)
         // setelah menghitung area
         if (area < MIN_AREA || area > MAX_AREA) {
@@ -87,7 +98,10 @@ object NoteLocator {
             return null
         }
         val box = PixelRect(minX, minY, maxX + 1, maxY + 1)
-        if (box.width >= NO_CROP_COVERAGE * width && box.height >= NO_CROP_COVERAGE * height) return null
+        if (box.width >= NO_CROP_COVERAGE * width && box.height >= NO_CROP_COVERAGE * height) {
+            lastReason = "objek_memenuhi_frame"
+            return null
+        }
 
         // 5. Momen kedua -> arah sumbu panjang.
         val mx = sx / count; val my = sy / count

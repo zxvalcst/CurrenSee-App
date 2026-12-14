@@ -47,6 +47,12 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import com.currensee.app.debug.DebugPanel
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import com.currensee.app.recognition.ImagePreprocessor
+
 @Composable
 fun CurrenSeeApp(
     activity: ComponentActivity,
@@ -245,7 +251,16 @@ fun CurrenSeeApp(
                 }
             },
             cameraContent = if (granted) {
-                { CameraPreview(controller, Modifier.matchParentSize()) }
+                {
+                    CameraPreview(controller, Modifier.matchParentSize())
+                    Canvas(Modifier.matchParentSize()) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.7f),
+                            radius = size.minDimension * ImagePreprocessor.COIN_CROP_FRACTION / 2,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                }
             } else null
         )
         if (isDebuggable) DebugPanel(Modifier.align(Alignment.TopStart))
