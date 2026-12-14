@@ -36,8 +36,12 @@ class MoneyRecognizer(private val assets: AssetManager) : ImageRecognizer {
                 CaptureDiagnostics.event { "VIEW extraRotation=${candidate.extraRotation}" }
                 runtime.run(candidate.input)
             }
+            val coinViews = prepared.coinCandidates.map { candidate ->
+                CaptureDiagnostics.event { "COIN_VIEW extraRotation=${candidate.extraRotation}" }
+                runtime.runCoin(candidate.input)
+            }
             stage = "decision"
-            val outcome = OrientationDecision.decide(views)
+            val outcome = OrientationDecision.decide(views, coinViews)
             views.forEachIndexed { i, (paper, coin) ->
                 CaptureDiagnostics.decision(paper, coin, outcome.perView[i])
             }
@@ -45,7 +49,18 @@ class MoneyRecognizer(private val assets: AssetManager) : ImageRecognizer {
                 "ORIENTATION chosenExtraRotation=${outcome.chosen?.let { prepared.candidates[it].extraRotation }} " +
                         "perView=${outcome.perView.map { it::class.simpleName }}"
             }
-            outcome.result
+            val finalResult = outcome.result
+            CaptureDiagnostics.event {
+                when (finalResult) {
+                    is RecognitionResult.Recognized ->
+                        "RESULT status=RECOGNIZED label=${finalResult.money.label} rupiah=${finalResult.money.rupiah} " +
+                                "score=${finalResult.score} chosenView=${outcome.chosen}"
+                    is RecognitionResult.Unrecognized ->
+                        "RESULT status=UNRECOGNIZED perView=${outcome.perView.map { it::class.simpleName }}"
+                    is RecognitionResult.Failure -> "RESULT status=FAILURE"
+                }
+            }
+            finalResult
         } catch (error: Exception) {
             failure(stage, error)
         } catch (error: LinkageError) {
@@ -91,10 +106,20 @@ internal class MoneyModels(assets: AssetManager) : AutoCloseable {
 
     @Synchronized
     fun run(input: ByteBuffer): Pair<ModelScores, ModelScores> {
+        check(input)
+        return paper.run(input) to coin.run(input)
+    }
+
+    @Synchronized
+    fun runCoin(input: ByteBuffer): ModelScores {
+        check(input)
+        return coin.run(input)
+    }
+
+    private fun check(input: ByteBuffer) {
         checkWorker()
         require(input.isDirect && input.capacity() == ImagePreprocessor.INPUT_BYTES &&
                 input.order() == ByteOrder.nativeOrder()) { "Buffer input harus RGB FLOAT32 [1,224,224,3]" }
-        return paper.run(input) to coin.run(input)
     }
 
     @Synchronized

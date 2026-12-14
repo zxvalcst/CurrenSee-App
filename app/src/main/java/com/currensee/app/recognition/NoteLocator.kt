@@ -27,6 +27,7 @@ data class NoteLocation(val box: PixelRect, val orientation: Orientation, val ar
  * seluruh frame (perilaku lama). Tidak pernah menebak.
  */
 object NoteLocator {
+    @Volatile var lastReason: String = "ok"
     private const val BORDER_FRACTION = 0.05f      // tebal cincin tepi untuk menaksir latar
     private const val MIN_BORDER_HOMOGENEOUS = 0.75f
     private const val BORDER_TOLERANCE = 60        // jarak L1 RGB (0..765) yang dianggap "latar"
@@ -39,7 +40,11 @@ object NoteLocator {
 
     fun locate(argb: IntArray, width: Int, height: Int): NoteLocation? {
         require(width > 0 && height > 0 && argb.size == width * height)
-        if (width < 16 || height < 16) return null
+        lastReason = "ok"
+        if (width < 16 || height < 16) {
+            lastReason = "thumbnail_terlalu_kecil ${width}x$height"
+            return null
+        }
 
         // 1. Warna latar = median cincin tepi.
         val t = max(2, (min(width, height) * BORDER_FRACTION).toInt())
@@ -55,7 +60,11 @@ object NoteLocator {
         // 2. Latar harus polos; kalau tidak (uang memenuhi tepi, meja bermotif) jangan memotong.
         val borderDist = border.map { dist(it) }.sorted()
         val homogeneous = borderDist.count { it <= BORDER_TOLERANCE }.toFloat() / borderDist.size
-        if (homogeneous < MIN_BORDER_HOMOGENEOUS) return null
+        // setelah menghitung homogeneous
+        if (homogeneous < MIN_BORDER_HOMOGENEOUS) {
+            lastReason = "latar_tidak_polos homogeneous=$homogeneous"
+            return null
+        }
         val p90 = borderDist[(borderDist.size * 0.9f).toInt().coerceAtMost(borderDist.size - 1)]
         val threshold = max(MIN_THRESHOLD, 3 * p90)
 
@@ -64,7 +73,11 @@ object NoteLocator {
         val mask = dilate(raw, width, height, 2)
 
         // 4. Komponen terhubung terbesar (4-tetangga).
-        val component = largestComponent(mask, width, height) ?: return null
+        val component = largestComponent(mask, width, height)
+        if (component == null) {
+            lastReason = "tidak_ada_objek"
+            return null
+        }
         var count = 0
         var minX = width; var minY = height; var maxX = -1; var maxY = -1
         var sx = 0.0; var sy = 0.0
@@ -74,11 +87,21 @@ object NoteLocator {
             if (x < minX) minX = x; if (x > maxX) maxX = x
             if (y < minY) minY = y; if (y > maxY) maxY = y
         }
-        if (count == 0) return null
+        if (count == 0) {
+            lastReason = "objek_kosong"
+            return null
+        }
         val area = count.toFloat() / (width * height)
-        if (area < MIN_AREA || area > MAX_AREA) return null
+        // setelah menghitung area
+        if (area < MIN_AREA || area > MAX_AREA) {
+            lastReason = "luas_di_luar_batas area=$area"
+            return null
+        }
         val box = PixelRect(minX, minY, maxX + 1, maxY + 1)
-        if (box.width >= NO_CROP_COVERAGE * width && box.height >= NO_CROP_COVERAGE * height) return null
+        if (box.width >= NO_CROP_COVERAGE * width && box.height >= NO_CROP_COVERAGE * height) {
+            lastReason = "objek_memenuhi_frame"
+            return null
+        }
 
         // 5. Momen kedua -> arah sumbu panjang.
         val mx = sx / count; val my = sy / count

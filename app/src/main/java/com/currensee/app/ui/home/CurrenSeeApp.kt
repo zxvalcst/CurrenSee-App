@@ -43,6 +43,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import com.currensee.app.recognition.ImagePreprocessor
 
 @Composable
 fun CurrenSeeApp(
@@ -84,7 +90,11 @@ fun CurrenSeeApp(
     var requesting by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
     val settingsError = stringResource(R.string.settings_unavailable)
+    val speechUnrecognized = stringResource(R.string.speech_unrecognized)
+    val speechFailure = stringResource(R.string.speech_failure)
+    val speechCaptureFailed = stringResource(R.string.speech_capture_failed)
     val permissionError = stringResource(R.string.permission_unavailable)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         requesting = false
@@ -121,104 +131,131 @@ fun CurrenSeeApp(
         recognition = recognition,
         historySaveFailed = historySaveFailed
     )
-    HomeScreen(
-        uiState = uiState,
-        snackbarHostState = snackbar,
-        onRecognize = recognize@{
-            if (controller.isCapturing) return@recognize
-            invalidateResult()
-            // Periksa izin lagi pada setiap operasi kamera, bukan hanya saat layar dibuka.
-            if (!hasPermission()) {
-                permission = readPermission()
-                return@recognize
-            }
-            val request = requestGeneration
-            var outcome: RecognitionResult? = null
-            recognition = RecognitionState.Capturing
-            val started = controller.capture(
-                onProcessing = {
-                    if (request == requestGeneration) recognition = RecognitionState.Processing
-                },
-                onFinished = finished@{ status ->
-                    if (request != requestGeneration) return@finished
-                    if (status != CaptureStatus.Captured) {
-                        recognition = RecognitionState.CaptureFailed
-                        return@finished
-                    }
-                    when (val result = outcome) {
-                        is RecognitionResult.Recognized -> {
-                            lastAccepted = result
-                            recognition = RecognitionState.Recognized(result.money.display)
-                            speech.speak(result.money.speech)
-                            // Hanya hasil yang diterima saat lifecycle masih aktif boleh disimpan.
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        database.riwayatDao().insert(Riwayat(
-                                            nominal = result.money.display, confidence = result.score
-                                        ))
+    Box {
+        HomeScreen(
+            uiState = uiState,
+            snackbarHostState = snackbar,
+            onRecognize = recognize@{
+                if (controller.isCapturing) return@recognize
+                invalidateResult()
+                // Periksa izin lagi pada setiap operasi kamera, bukan hanya saat layar dibuka.
+                if (!hasPermission()) {
+                    permission = readPermission()
+                    return@recognize
+                }
+                val request = requestGeneration
+                var outcome: RecognitionResult? = null
+                recognition = RecognitionState.Capturing
+                val started = controller.capture(
+                    onProcessing = {
+                        if (request == requestGeneration) recognition = RecognitionState.Processing
+                    },
+                    onFinished = finished@{ status ->
+                        if (request != requestGeneration) return@finished
+                        if (status != CaptureStatus.Captured) {
+                            recognition = RecognitionState.CaptureFailed
+                            speech.speak(speechCaptureFailed)
+                            return@finished
+                        }
+                        when (val result = outcome) {
+                            is RecognitionResult.Recognized -> {
+                                lastAccepted = result
+                                recognition = RecognitionState.Recognized(result.money.display)
+                                speech.speak(result.money.speech)
+                                // Hanya hasil yang diterima saat lifecycle masih aktif boleh disimpan.
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            database.riwayatDao().insert(
+                                                Riwayat(
+                                                    nominal = result.money.display,
+                                                    confidence = result.score
+                                                )
+                                            )
+                                        }
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (error: Exception) {
+                                        Log.e("CurrenSeeHistory", "Gagal menyimpan hasil", error)
+                                        if (request == requestGeneration &&
+                                            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                                        ) historySaveFailed = true
                                     }
-                                } catch (error: CancellationException) {
-                                    throw error
-                                } catch (error: Exception) {
-                                    Log.e("CurrenSeeHistory", "Gagal menyimpan hasil", error)
-                                    if (request == requestGeneration &&
-                                        activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                                    ) historySaveFailed = true
                                 }
                             }
+
+                            RecognitionResult.Unrecognized -> {
+                                recognition = RecognitionState.Unrecognized
+                                speech.speak(speechUnrecognized)
+                            }
+
+                            is RecognitionResult.Failure, null -> {
+                                recognition = RecognitionState.Failure
+                                speech.speak(speechFailure)
+                            }
                         }
-                        RecognitionResult.Unrecognized -> {
-                            recognition = RecognitionState.Unrecognized
-                            speech.speak("Belum yakin, coba lagi")
-                        }
-                        is RecognitionResult.Failure, null -> {
-                            recognition = RecognitionState.Failure
-                            speech.speak("Terjadi keselahan, coba lagi")
+                    },
+                    onImageCaptured = { image ->
+                        val r = recognizer.recognize(image)
+                        outcome = r
+                    }
+                )
+                if (!started) {
+                    recognition = RecognitionState.CaptureFailed
+                    speech.speak(speechCaptureFailed)
+                }
+            },
+            onRepeatSpeech = {
+                if (recognition is RecognitionState.Recognized && speech.isAvailable &&
+                    activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) lastAccepted?.let { speech.speak(it.money.speech) }
+            },
+            onCameraAction = {
+                // Retry mengganti binding kamera; jangan menunggu hasil dari binding lama.
+                invalidateResult()
+                when {
+                    hasPermission() -> {
+                        permission = readPermission()
+                        controller.retry()
+                    }
+
+                    permission == CameraStatus.PermissionBlocked -> {
+                        try {
+                            activity.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    "package:${activity.packageName}".toUri()
+                                )
+                            )
+                        } catch (_: RuntimeException) {
+                            scope.launch { snackbar.showSnackbar(settingsError) }
                         }
                     }
-                },
-                onImageCaptured = { image -> outcome = recognizer.recognize(image) }
-            )
-            if (!started) recognition = RecognitionState.CaptureFailed
-        },
-        onRepeatSpeech = {
-            if (recognition is RecognitionState.Recognized && speech.isAvailable &&
-                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            ) lastAccepted?.let { speech.speak(it.money.speech) }
-        },
-        onCameraAction = {
-            // Retry mengganti binding kamera; jangan menunggu hasil dari binding lama.
-            invalidateResult()
-            when {
-                hasPermission() -> {
-                    permission = readPermission()
-                    controller.retry()
-                }
-                permission == CameraStatus.PermissionBlocked -> {
-                    try {
-                        activity.startActivity(Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            "package:${activity.packageName}".toUri()
-                        ))
-                    } catch (_: RuntimeException) {
-                        scope.launch { snackbar.showSnackbar(settingsError) }
+
+                    !requesting -> {
+                        requesting = true
+                        try {
+                            launcher.launch(Manifest.permission.CAMERA)
+                        } catch (_: RuntimeException) {
+                            requesting = false
+                            permission = CameraStatus.PermissionBlocked
+                            scope.launch { snackbar.showSnackbar(permissionError) }
+                        }
                     }
                 }
-                !requesting -> {
-                    requesting = true
-                    try {
-                        launcher.launch(Manifest.permission.CAMERA)
-                    } catch (_: RuntimeException) {
-                        requesting = false
-                        permission = CameraStatus.PermissionBlocked
-                        scope.launch { snackbar.showSnackbar(permissionError) }
+            },
+            cameraContent = if (granted) {
+                {
+                    CameraPreview(controller, Modifier.matchParentSize())
+                    Canvas(Modifier.matchParentSize()) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.7f),
+                            radius = size.minDimension * ImagePreprocessor.COIN_CROP_FRACTION / 2,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
                     }
                 }
-            }
-        },
-        cameraContent = if (granted) {
-            { CameraPreview(controller, Modifier.matchParentSize()) }
-        } else null
-    )
+            } else null
+        )
+    }
 }

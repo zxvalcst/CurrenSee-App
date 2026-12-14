@@ -30,7 +30,10 @@ class PreparedInputs(
     val cropBox: Rect?,          // dalam koordinat gambar tegak (sebelum margin dibuang), null = tidak dipotong
     val orientation: Orientation,
     val areaRatio: Float?,
-    val mode: ResizeMode
+    val mode: ResizeMode,
+    /** Input khusus model koin: persegi di tengah gambar tegak. */
+    val coinCandidates: List<OrientedInput> = emptyList(),
+    val coinBox: Rect? = null
 )
 
 object ImagePreprocessor {
@@ -41,6 +44,9 @@ object ImagePreprocessor {
     val RESIZE_MODE = ResizeMode.SQUASH
     private const val LOCATE_SIDE = 160
     private const val CROP_MARGIN = 0.04f
+    /** Sisi crop koin relatif terhadap sisi pendek gambar. Tuning pada 0,3 - 0,5. */
+    const val COIN_CROP_FRACTION = 0.4f
+    private val COIN_ROTATIONS = listOf(0, 180)
 
     /** Jalur lama: tanpa auto-crop dan tanpa kandidat rotasi. Dipertahankan untuk kompatibilitas/test. */
     fun prepare(image: ImageProxy): ByteBuffer = withDecoded(image) { bitmap ->
@@ -104,6 +110,9 @@ object ImagePreprocessor {
             val thumb = upright.scale(tw, th, filter = true).also { temporary += it }
             val pixels = IntArray(tw * th).also { thumb.getPixels(it, 0, tw, 0, 0, tw, th) }
             val location = NoteLocator.locate(pixels, tw, th)
+            CaptureDiagnostics.event {
+                "LOCATOR found=${location != null} reason=${NoteLocator.lastReason} box=${location?.box} area=${location?.areaRatio} orient=${location?.orientation}"
+            }
 
             var cropBox: Rect? = null
             var working = upright
@@ -124,6 +133,7 @@ object ImagePreprocessor {
                         .also { temporary += it }
                 }
             }
+            CaptureDiagnostics.event { "CROP applied=${cropBox != null} cropBox=$cropBox" }
 
             // 2. Kandidat putaran tambahan. Sensor hanya tahu orientasi HP, bukan orientasi uang.
             val orientation = location?.orientation ?: Orientation.UNKNOWN
@@ -131,7 +141,7 @@ object ImagePreprocessor {
                 location == null -> listOf(0, 180)             // tidak ada info: hanya tegak / terbalik
                 orientation == Orientation.HORIZONTAL -> listOf(0, 180)
                 orientation == Orientation.VERTICAL -> listOf(90, 270)
-                else -> listOf(0, 90, 180, 270)
+                else -> listOf(0, 180)
             }
             val candidates = extras.map { extra ->
                 val oriented = if (extra == 0) working else
@@ -139,7 +149,21 @@ object ImagePreprocessor {
                         Matrix().apply { postRotate(extra.toFloat()) }, true).also { temporary += it }
                 OrientedInput(extra, toInput(oriented, RESIZE_MODE, temporary))
             }
-            return PreparedInputs(candidates, cropBox, orientation, location?.areaRatio, RESIZE_MODE)
+            // 3. Jalur koin: selalu crop tengah, tidak bergantung pada locator.
+            val side = (minOf(upright.width, upright.height) * COIN_CROP_FRACTION).toInt()
+            val left = (upright.width - side) / 2
+            val top = (upright.height - side) / 2
+            val coinBox = Rect(left, top, left + side, top + side)
+            val square = Bitmap.createBitmap(upright, left, top, side, side).also { temporary += it }
+            val coinCandidates = COIN_ROTATIONS.map { extra ->
+                val oriented = if (extra == 0) square else
+                    Bitmap.createBitmap(square, 0, 0, side, side,
+                        Matrix().apply { postRotate(extra.toFloat()) }, true).also { temporary += it }
+                OrientedInput(extra, toInput(oriented, RESIZE_MODE, temporary))
+            }
+            CaptureDiagnostics.event { "COIN_CROP box=$coinBox fraction=$COIN_CROP_FRACTION" }
+            return PreparedInputs(candidates, cropBox, orientation, location?.areaRatio, RESIZE_MODE,
+                coinCandidates, coinBox)
         } finally {
             temporary.forEach { if (it !== bitmap) it.recycle() }
         }

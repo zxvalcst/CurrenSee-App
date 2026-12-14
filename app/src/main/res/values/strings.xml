@@ -24,6 +24,9 @@
     <string name="result_processing">Sedang mengenali uang…</string>
     <string name="result_unrecognized">Uang belum dikenali</string>
     <string name="try_again_instruction">Pastikan uang terlihat jelas, lalu coba lagi.</string>
+    <string name="speech_unrecognized">Belum yakin, coba lagi. Putar atau dekatkan uang.</string>
+    <string name="speech_failure">Terjadi kesalahan, coba lagi.</string>
+    <string name="speech_capture_failed">Gagal mengambil gambar, coba lagi.</string>
     <string name="recognize_money">Kenali uang</string>
     <string name="repeat_speech">Ulangi suara</string>
     <string name="speech_unavailable">Suara belum tersedia. Periksa layanan suara perangkat.</string>

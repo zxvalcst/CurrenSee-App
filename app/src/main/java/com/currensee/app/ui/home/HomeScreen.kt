@@ -1,5 +1,6 @@
 package com.currensee.app.ui.home
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ import com.currensee.app.ui.theme.CameraSurface
 import com.currensee.app.ui.theme.CameraWhite
 import com.currensee.app.camera.CameraStatus
 
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
