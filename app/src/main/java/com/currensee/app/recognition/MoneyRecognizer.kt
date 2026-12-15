@@ -82,7 +82,7 @@ class MoneyRecognizer(private val assets: AssetManager) : ImageRecognizer {
 }
 
 internal object ModelVariant {
-    const val CURRENT = "v6"   // "v2_int8", "v5_fp16", "v5_int8"
+    const val CURRENT = "v7"   // "v2_int8", "v5_fp16", "v5_int8"
 }
 
 internal fun checkWorker() = check(Looper.myLooper() != Looper.getMainLooper()) {
